@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>套娃 AI · 角色与声音</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;color:#332d29;background:#f6f3ed;--accent:#a54932;--line:#ded8cf}*{box-sizing:border-box}body{margin:0}main{max-width:640px;margin:auto;padding:28px 22px 44px}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:34px}.brand{font-weight:750;letter-spacing:2px}.tag{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:5px 10px;color:#71675e}h1{font-size:31px;letter-spacing:-1px;margin:8px 0 10px}h2{font-size:18px;margin:0 0 18px}p{line-height:1.65;color:#71675e;font-size:14px}.eyebrow{font-size:11px;color:var(--accent);letter-spacing:2px}section{background:#fffdf9;border:1px solid var(--line);border-radius:20px;padding:22px;margin-top:20px}label{display:block;font-size:13px;margin:15px 0 7px}input,select,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;background:white;color:inherit}textarea{resize:vertical;line-height:1.65}button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:12px 18px;background:var(--accent);color:white}button:disabled{opacity:.45;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #d89151;outline-offset:3px}.secondary{background:#ede8df;color:#423a32}.text-button{padding:6px;background:transparent;color:var(--accent);font-size:13px}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.full{width:100%;margin-top:18px}.small{font-size:12px}.muted{color:#71675e}.roles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.role{padding:15px 2px;background:#f4efe7;color:#55483c;border:1px solid transparent;font-size:13px}.role[aria-pressed=true]{background:#f9e9df;border-color:var(--accent);color:var(--accent)}.role svg{width:42px;height:42px;display:block;margin:0 auto 9px}.status{font-size:13px;line-height:1.7;white-space:pre-wrap;margin:16px 0;overflow-wrap:anywhere}.status:empty{display:none}.status[data-error=true]{color:#a02f28}details{margin-top:18px}summary{font-size:13px;cursor:pointer;color:#71675e}.devices{font-size:12px;line-height:1.7;color:#71675e;overflow-wrap:anywhere}.divider{height:1px;background:var(--line);margin:20px 0}footer{font-size:11px;color:#8a7d70;line-height:1.8;margin-top:28px}a{color:var(--accent)}[hidden]{display:none!important}#captchaImage{width:180px;height:50px;flex:none;border-radius:8px}.page-nav{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px}.page-nav button{font-size:12px;padding:7px 10px}@media(max-width:380px){main{padding:20px 14px}section{padding:17px}.roles{gap:5px}}
+</style>
+<main>
+<header><span class="brand">套娃 AI</span><span class="tag">角色与声音</span></header>
+<div class="eyebrow">A LITTLE FRIEND, A FAMILIAR VOICE</div>
+<h1>给陪伴，换一种声音。</h1>
+<p>选择玩偶的性格与声音，让每一次聊天都更亲近。</p>
+<section id="loginPanel">
+<h2>连接你的小智账号</h2>
+<p class="small" id="connectionInfo">使用小智官方账号密码登录。请求经本机服务通过 HTTPS 转发至小智官方，凭据不写入文件，刷新后需重新登录。</p>
+<form id="loginForm">
+<label for="username">用户名（与绑定手机号不一定相同）</label><input id="username" autocomplete="username" required>
+<label for="password">密码</label><input id="password" type="password" autocomplete="current-password" required>
+<label for="captchaCode">图形验证码</label>
+<div class="row"><input id="captchaCode" autocomplete="off" required><img id="captchaImage" alt="小智官方图形验证码"></div>
+<button type="button" id="refreshCaptcha" class="text-button">换一张验证码</button>
+<button id="loginButton" class="full" type="submit">登录并读取配置</button>
+</form>
+<details><summary>使用已有控制台登录凭据</summary>
+<p class="small">可使用你自己的控制台 Bearer Token；设备 WebSocket 令牌不能用于此处。</p>
+<label for="tokenInput">控制台 Token</label><input id="tokenInput" type="password" autocomplete="off">
+<button id="connectToken" class="secondary full">连接账号</button>
+</details>
+<p class="small"><a href="https://xiaozhi.me/console/" target="_blank" rel="noopener noreferrer">打开官方控制台</a></p>
+</section>
+<div id="status" class="status" role="status" aria-live="polite"></div>
+<div id="workspace" hidden>
+<section>
+<div class="row"><h2 style="margin:0">选择智能体</h2><button class="text-button" id="logout">退出账号</button></div>
+<label for="agentSelect">已绑定设备所属的智能体</label><select id="agentSelect"></select>
+<div class="page-nav"><button id="previousPage" class="secondary">上一页</button><span id="pageLabel" class="small"></span><button id="nextPage" class="secondary">下一页</button></div>
+<p id="devices" class="devices"></p>
+<p class="small">配置属于智能体，其下所有设备共用相同角色和音色。</p>
+</section>
+<section id="editor" hidden>
+<h2>01 / 选一个性格</h2>
+<div class="roles" id="roles"></div>
+<label for="character">角色介绍</label><textarea id="character" rows="5" placeholder="描述它是谁、喜欢什么、如何说话"></textarea>
+<button id="followVoice" class="text-button">使用音色默认角色</button>
+<div class="divider"></div>
+<h2>02 / 选一种声音</h2>
+<p id="languageLabel" class="small"></p>
+<label for="voiceSelect">当前账号可用音色</label>
+<div class="row"><select id="voiceSelect"></select><button id="previewVoice" class="secondary" style="flex:0 0 auto">试听</button></div>
+<p id="currentConfig" class="small muted"></p>
+<button id="saveConfig" class="full">保存角色与音色</button>
+<p class="small">保存后，等待当前对话结束，再按 BOOT 开始新对话确认效果。</p>
+</section>
+</div>
+<footer>使用小智官方控制台现有接口，未更换对话服务。<br>这些接口尚无已确认的公开开发者兼容承诺；保存成功不代表设备已验证生效。</footer>
+</main>
+<script>
+const API = '/api';
+const $ = id => document.getElementById(id);
+let nativeRequestId = 0;
+const nativeRequests = new Map();
+window.matryoshkaResponse = (id, response) => {
+  const pending = nativeRequests.get(id);
+  if(pending) { nativeRequests.delete(id); pending(response); }
+};
+function nativeRequest(path, body, authorization) {
+  return new Promise(resolve => {
+    const id = ++nativeRequestId;
+    nativeRequests.set(id, resolve);
+    window.MatryoshkaAndroid.request(id, path, body===undefined?null:JSON.stringify(body), authorization);
+  });
+}
+if(window.MatryoshkaAndroid) $('connectionInfo').textContent='使用小智官方账号密码登录。手机直接连接小智官方，加密保存登录状态，下次打开自动恢复；退出账号时清除，不保存密码。';
+let token = '', captchaId = '', agent = null, voices = [], audio = null, page = 1;
+const presets = [
+  {name:'小猪',ears:'M10 17 L7 5 L20 12 M30 12 L43 5 L40 17',text:'你是一只名叫小猪的毛绒玩偶朋友。性格乐观、幽默，喜欢美食和分享生活。用亲切自然的中文简短回答，认真倾听，不假装拥有真实身体或经历。'},
+  {name:'小熊',ears:'M9 18 C-2 2 19 -2 20 13 M30 13 C31 -2 52 2 41 18',text:'你是一只名叫小熊的毛绒玩偶朋友。性格温柔、沉稳、有耐心，喜欢讲故事和鼓励别人。用温暖自然的中文简短回答，认真倾听，不假装拥有真实身体或经历。'},
+  {name:'兔子',ears:'M15 17 C0 -8 23 -8 22 14 M28 14 C27 -8 50 -8 35 17',text:'你是一只名叫兔子的毛绒玩偶朋友。性格活泼、好奇，喜欢探索自然和提出有趣的问题。用轻快自然的中文简短回答，认真倾听，不假装拥有真实身体或经历。'},
+  {name:'小猫',ears:'M10 19 L8 3 L23 13 M27 13 L42 3 L40 19',text:'你是一只名叫小猫的毛绒玩偶朋友。性格机灵、友善、有一点俏皮，喜欢观察生活中的小细节。用轻松自然的中文简短回答，认真倾听，不假装拥有真实身体或经历。'}
+];
+function status(text, error=false) { $('status').textContent=text; $('status').dataset.error=error; }
+function stopPreview() { if(audio) {audio.pause(); audio=null;} }
+async function api(path, body) {
+  const headers = {};
+  if(token) headers.Authorization='Bearer '+token;
+  if(body !== undefined) headers['Content-Type']='application/json';
+  let response;
+  try {
+    if(window.MatryoshkaAndroid) {
+      const native = await nativeRequest(path, body, token);
+      if(native.error) throw Error(native.error);
+      response={ok:native.status>=200 && native.status<300,status:native.status,json:async()=>JSON.parse(native.body)};
+    } else response=await fetch(API+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body)});
+  }
+  catch { throw Error(window.MatryoshkaAndroid?'手机无法连接小智官方接口，请检查网络后重试。':'无法连接本机服务，请确认页面服务正在运行。'); }
+  const result=await response.json();
+  if(response.status===401 && token && window.MatryoshkaAndroid) {
+    window.MatryoshkaAndroid.clearSession(); token=''; clearEditor();
+    $('workspace').hidden=true; $('loginPanel').hidden=false;
+    refreshCaptcha().catch(error=>status(error.message,true));
+    throw Error('登录已失效，请重新登录。');
+  }
+  if(!response.ok || result.success===false) throw Error((result.message==='login.loginError'?'官方返回登录失败，暂不能仅凭此错误判断是账号、密码还是登录会话问题。':result.message||result.error||'官方请求失败')+'（HTTP '+response.status+(result.code?'，'+result.code:'')+'）');
+  return result;
+}
+async function refreshCaptcha() {
+  const result=await api('/auth/captcha?format=json');
+  captchaId=result.data.captcha_id;
+  $('captchaImage').src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(result.data.svg);
+  $('captchaCode').value='';
+}
+function option(select,value,text) { const node=document.createElement('option');node.value=value;node.textContent=text;select.append(node); }
+function clearEditor() { stopPreview(); agent=null; voices=[]; $('editor').hidden=true; $('devices').textContent=''; }
+async function loadAgents() {
+  clearEditor();
+  const result=await api('/agents?page='+page+'&pageSize=24&summary=true');
+  const select=$('agentSelect'); select.replaceChildren();
+  option(select,'','请选择智能体');
+  for(const item of result.data) option(select,item.id,item.agent_name||String(item.id));
+  $('previousPage').disabled=page===1;
+  $('nextPage').disabled=!result.pagination.hasMore;
+  $('pageLabel').textContent='第 '+page+' 页';
+  if(!result.data.length) status('当前账号没有智能体，请先在官方控制台绑定设备。');
+}
+async function connect() {
+  try {
+    await loadAgents();
+    const remembered=!window.MatryoshkaAndroid || window.MatryoshkaAndroid.saveSession(token);
+    $('loginPanel').hidden=true; $('workspace').hidden=false;
+    if($('agentSelect').options.length>1) status('已连接账号，请选择设备所属的智能体。');
+    if(!remembered) status('账号已连接，但登录信息未能保存，关闭应用后需重新登录。',true);
+  } catch(error) { token=''; throw error; }
+}
+$('loginForm').onsubmit=async event=>{
+  event.preventDefault(); $('loginButton').disabled=true;
+  try {
+    status('正在登录小智官方账号…');
+    const result=await api('/auth/login',{username:$('username').value.trim(),password:$('password').value,captcha_code:$('captchaCode').value.trim(),captcha_id:captchaId});
+    token=result.data.token; $('password').value='';
+    await connect();
+  } catch(error) {status(error.message,true); await refreshCaptcha().catch(()=>{});}
+  finally { $('loginButton').disabled=false; }
+};
+$('connectToken').onclick=async()=>{
+  token=$('tokenInput').value.trim().replace(/^Bearer\s+/i,''); $('tokenInput').value='';
+  if(!token) return status('请填写当前账号的控制台登录凭据。',true);
+  try {await connect();} catch(error) {status(error.message,true);}
+};
+$('refreshCaptcha').onclick=()=>refreshCaptcha().catch(error=>status(error.message,true));
+$('logout').onclick=()=>{
+  if(window.MatryoshkaAndroid && !window.MatryoshkaAndroid.clearSession()) return status('未能清除保存的登录信息，请重试。',true);
+  token=''; clearEditor(); $('agentSelect').replaceChildren(); $('workspace').hidden=true; $('loginPanel').hidden=false; page=1;
+  status('已清除登录凭据。'); refreshCaptcha().catch(error=>status(error.message,true));
+};
+for(const [index,preset] of presets.entries()) {
+  const button=document.createElement('button'); button.className='role'; button.type='button'; button.setAttribute('aria-pressed','false');
+  button.innerHTML='<svg viewBox="0 0 50 50" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="'+preset.ears+'"/><ellipse cx="25" cy="29" rx="18" ry="16"/><path d="M19 28v2 M31 28v2 M22 35q3 3 6 0"/></g></svg>';
+  button.append(document.createTextNode(preset.name));
+  button.onclick=()=>{ $('character').value=preset.text; selectPreset(index); };
+  $('roles').append(button);
+}
+function selectPreset(index) { [...$('roles').children].forEach((node,i)=>node.setAttribute('aria-pressed',String(i===index))); }
+$('character').oninput=()=>selectPreset(-1);
+$('followVoice').onclick=()=>{$('character').value='';selectPreset(-1);};
+$('agentSelect').onchange=async()=>{
+  const id=$('agentSelect').value; clearEditor(); if(!id) return;
+  $('agentSelect').disabled=true;
+  try {
+    status('正在读取角色、设备和可用音色…');
+    const detail=(await api('/agents/'+encodeURIComponent(id))).data.agent;
+    const suffix=detail.agent_template_id?'?agent_template_id='+encodeURIComponent(detail.agent_template_id):'';
+    const [tts,devices]=await Promise.all([api('/user/tts-list'+suffix),api('/agents/'+encodeURIComponent(id)+'/devices')]);
+    agent=detail; voices=tts.data.tts_voices[agent.language]||[];
+    $('voiceSelect').replaceChildren();
+    option($('voiceSelect'),'','请选择声音');
+    for(const voice of voices) option($('voiceSelect'),voice.voice_id,voice.voice_name||voice.name||voice.voice_id);
+    $('voiceSelect').value=agent.tts_voice||'';
+    $('character').value=agent.character||''; selectPreset(-1);
+    $('languageLabel').textContent='对话语言：'+agent.language;
+    $('devices').textContent=devices.data.length?devices.data.map(device=>(device.alias||device.device_name||device.board_name||'设备')+' · '+device.mac_address).join('\n'):'该智能体尚未绑定设备。';
+    $('currentConfig').textContent='当前配置：'+($('voiceSelect').selectedOptions[0]?.textContent||agent.tts_voice||'未设置');
+    $('saveConfig').disabled=!voices.length || !devices.data.length;
+    $('editor').hidden=false;
+    status('已读取官方配置。玩偶按钮只填写角色介绍，音色请单独选择。');
+  } catch(error) { clearEditor(); status(error.message,true); }
+  finally { $('agentSelect').disabled=false; }
+};
+$('previewVoice').onclick=async()=>{
+  stopPreview();
+  const voice=voices.find(item=>item.voice_id===$('voiceSelect').value);
+  if(!voice?.voice_demo) return status('此音色没有提供试听音频。');
+  audio=new Audio(voice.voice_demo);
+  audio.onerror=()=>status('试听音频加载失败。',true);
+  try {await audio.play();} catch {status('无法播放试听音频，请重新点击试听。',true);}
+};
+$('voiceSelect').onchange=stopPreview;
+$('saveConfig').onclick=async()=>{
+  if(!agent || !$('voiceSelect').value) return status('请先选择智能体与音色。',true);
+  $('saveConfig').disabled=true; $('agentSelect').disabled=true; stopPreview();
+  try {
+    status('正在保存至小智官方服务…');
+    const id=encodeURIComponent(agent.id);
+    const latest=(await api('/agents/'+id)).data.agent;
+    const payload={};
+    for(const key of ['language','asr_speed','tts_speech_speed','tts_pitch','llm_model','memory_type','teen_mode','mcp_endpoints','knowledge_base_ids']) {
+      if(key in latest) payload[key]=latest[key];
+    }
+    for(const key of ['mcp_endpoints','knowledge_base_ids']) if(typeof payload[key]==='string') payload[key]=JSON.parse(payload[key]);
+    payload.tts_voice=$('voiceSelect').value; payload.character=$('character').value.trim()||null;
+    await api('/agents/'+id+'/config',payload);
+    const saved=(await api('/agents/'+id)).data.agent;
+    if(saved.tts_voice!==payload.tts_voice || (saved.character||'')!==(payload.character||'')) throw Error('官方返回成功，但重新读取的角色或音色与所选内容不一致。');
+    agent=saved;
+    $('currentConfig').textContent='已保存音色：'+$('voiceSelect').selectedOptions[0].textContent;
+    status('官方配置已保存并重新读取确认。请等待当前对话结束，再按 BOOT 说话，确认实际角色和声音。');
+  } catch(error) {status(error.message,true);}
+  finally { $('saveConfig').disabled=false; $('agentSelect').disabled=false; }
+};
+async function turnPage(offset) {page+=offset;try{await loadAgents();status('请选择智能体。');}catch(error){page-=offset;status(error.message,true);}}
+$('previousPage').onclick=()=>turnPage(-1);
+$('nextPage').onclick=()=>turnPage(1);
+async function start() {
+  if(window.MatryoshkaAndroid) {
+    const session=JSON.parse(window.MatryoshkaAndroid.loadSession());
+    if(session.error) status(session.error,true);
+    token=session.token;
+    if(token) {
+      status('正在恢复登录…');
+      try {await connect(); return;} catch(error) {status(error.message,true);}
+    }
+  }
+  await refreshCaptcha().catch(error=>status(error.message,true));
+}
+start();
+</script>
+</html>

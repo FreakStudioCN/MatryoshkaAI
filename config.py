@@ -1,0 +1,53 @@
+APP_VERSION = "0.1.0"
+APP_MODE = "official"
+
+BUTTON_PIN = 0
+BUTTON_DEBOUNCE_MS = 30
+NETWORK_LED_PIN = 2
+
+SAMPLE_RATE = 16000
+FRAME_DURATION_MS = 20
+MAX_RECORD_SECONDS = 10
+MIC_I2S_ID = 0
+MIC_SD_PIN = 1
+MIC_SCK_PIN = 48
+MIC_WS_PIN = 47
+MIC_CHANNEL = 0
+MIC_BUFFER_BYTES = 16384
+MIC_WARMUP_FRAMES = 5
+
+SPEAKER_I2S_ID = 1
+SPEAKER_DIN_PIN = 14
+SPEAKER_BCLK_PIN = 42
+SPEAKER_LRCLK_PIN = 41
+SPEAKER_BUFFER_BYTES = 4096
+
+CELLULAR_BAUDRATE = 921600
+CELLULAR_REPLY_PREBUFFER_MS = 900
+
+CAMERA_PINS = {
+    "sda": 4,
+    "scl": 5,
+    "vsync": 6,
+    "href": 7,
+    "pclk": 13,
+    "xclk": 15,
+    "d0": 11,
+    "d1": 9,
+    "d2": 8,
+    "d3": 10,
+    "d4": 12,
+    "d5": 18,
+    "d6": 17,
+    "d7": 16,
+    "pwdn": -1,
+    "reset": -1,
+}
+
+WIFI_TIMEOUT_MS = 20000
+OTA_URL = "https://api.tenclass.net/xiaozhi/ota/"
+TLS_CA_FILE = "services/ca.pem"
+HTTP_TIMEOUT_MS = 30000
+ACTIVATION_POLL_COUNT = 10
+ACTIVATION_POLL_MS = 3000
+IDENTITY_FILE = "device.json"

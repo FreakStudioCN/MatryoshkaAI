@@ -1,0 +1,14 @@
+secrets.py
+device.json
+*.pcm
+*.rgb565
+__pycache__/
+mobile/android/build/
+.mpy_ld_cache/
+*.keystore
+*.jks
+.env
+.env.*
+*.o
+*.a
+*.elf
