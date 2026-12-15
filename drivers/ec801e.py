@@ -50,6 +50,8 @@ class EC801E:
         while time.ticks_diff(deadline, time.ticks_ms()) > 0:
             part = self.uart.read(1)
             if part:
+                if len(data) >= 1024:
+                    raise OSError("EC801E AT line too long")
                 data.extend(part)
                 if part == b"\n":
                     return bytes(data).strip()
@@ -76,6 +78,8 @@ class EC801E:
                 raise OSError("EC801E " + command.split("=", 1)[0]
                               + ": " + line.decode())
             if line and line != command.encode():
+                if len(lines) >= 16:
+                    raise OSError("EC801E too many response lines")
                 lines.append(line)
 
     async def open(self, apn="cmnet"):
@@ -167,6 +171,8 @@ class EC801E:
         while time.ticks_diff(deadline, time.ticks_ms()) > 0:
             part = self.uart.read(1)
             if part:
+                if len(prompt) >= 1024:
+                    raise OSError("EC801E send prompt too long")
                 prompt.extend(part)
                 if part == b">":
                     break
@@ -194,6 +200,8 @@ class EC801E:
             self._notice(line)
             if line.startswith(b"+QIRD:"):
                 count = int(line.split(b":", 1)[1])
+                if not 0 <= count <= 1500:
+                    raise OSError("EC801E invalid QIRD length")
                 if count:
                     data = await self._exact(count)
             elif line == b"OK":
