@@ -21,6 +21,17 @@ class EC801E:
         self.ip = "0.0.0.0"
         self.activated = False
 
+    async def _write_all(self, view, deadline):
+        offset = 0
+        while offset < len(view):
+            written = self.uart.write(view[offset:])
+            if written:
+                offset += written
+            else:
+                await asyncio.sleep_ms(1)
+            if time.ticks_diff(deadline, time.ticks_ms()) <= 0:
+                raise OSError("EC801E UART write timeout")
+
     async def _exact(self, count):
         data = bytearray()
         deadline = time.ticks_add(time.ticks_ms(), 10000)
@@ -53,8 +64,8 @@ class EC801E:
                 self.sockets[index].remote_closed = True
 
     async def command(self, command, timeout=10000):
-        self.uart.write((command + "\r").encode())
         deadline = time.ticks_add(time.ticks_ms(), timeout)
+        await self._write_all((command + "\r").encode(), deadline)
         lines = []
         while True:
             line = await self._line(deadline)
@@ -150,8 +161,8 @@ class EC801E:
 
     async def send(self, index, data):
         count = min(len(data), 1460)
-        self.uart.write("AT+QISEND={},{}\r".format(index, count).encode())
         deadline = time.ticks_add(time.ticks_ms(), 10000)
+        await self._write_all("AT+QISEND={},{}\r".format(index, count).encode(), deadline)
         prompt = bytearray()
         while time.ticks_diff(deadline, time.ticks_ms()) > 0:
             part = self.uart.read(1)
@@ -165,16 +176,7 @@ class EC801E:
                 await asyncio.sleep_ms(1)
         else:
             raise OSError("EC801E TCP send prompt timeout")
-        view = memoryview(data)[:count]
-        offset = 0
-        while offset < count:
-            written = self.uart.write(view[offset:])
-            if written:
-                offset += written
-            else:
-                await asyncio.sleep_ms(1)
-            if time.ticks_diff(deadline, time.ticks_ms()) <= 0:
-                raise OSError("EC801E TCP payload write timeout")
+        await self._write_all(memoryview(data)[:count], deadline)
         while True:
             line = await self._line(deadline)
             self._notice(line)
@@ -184,8 +186,8 @@ class EC801E:
                 raise OSError("EC801E TCP send failed")
 
     async def receive(self, index):
-        self.uart.write("AT+QIRD={},1500\r".format(index).encode())
         deadline = time.ticks_add(time.ticks_ms(), 10000)
+        await self._write_all("AT+QIRD={},1500\r".format(index).encode(), deadline)
         data = b""
         while True:
             line = await self._line(deadline)
