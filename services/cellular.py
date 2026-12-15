@@ -14,14 +14,14 @@ class Cellular:
         self.modem = EC801E()
         self.original_open_connection = None
 
-    def open(self, apn="cmnet"):
+    async def open(self, apn="cmnet"):
         self.wlan.active(False)
-        self.modem.open(apn)
+        await self.modem.open(apn)
         self.original_open_connection = asyncio.open_connection
         asyncio.open_connection = self.open_connection
 
     async def open_connection(self, host, port, ssl=None, server_hostname=None):
-        stream = self.modem.connect(host, port)
+        stream = await self.modem.connect(host, port)
         try:
             if ssl is not None:
                 stream = ssl.wrap_socket(
@@ -43,11 +43,11 @@ class Cellular:
     def ifconfig(self):
         return (self.modem.ip, "255.255.255.255", "0.0.0.0", "0.0.0.0")
 
-    def close(self):
+    async def close(self):
         if self.original_open_connection is not None:
             asyncio.open_connection = self.original_open_connection
             self.original_open_connection = None
         try:
-            self.modem.close()
+            await self.modem.close()
         finally:
             self.wlan.active(self.wifi_active)

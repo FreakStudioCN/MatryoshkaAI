@@ -1,3 +1,4 @@
+import asyncio
 import io
 import time
 from machine import UART, mem32
@@ -12,24 +13,28 @@ class EC801E:
         # ESP32-S3 U0RXD 输入接常高，避免 GPIO44 的模块数据进入 UART0 REPL。
         mem32[0x60004184] = 0xB8
         self.uart = UART(1, baudrate=config.CELLULAR_BAUDRATE, tx=43, rx=44,
-                         timeout=20, rxbuf=16384)
+                         timeout=0, timeout_char=0, rxbuf=16384)
+        self.jobs = []
+        self.worker = None
         self.sockets = {}
         self.saved_context = None
         self.ip = "0.0.0.0"
         self.activated = False
 
-    def _exact(self, count):
+    async def _exact(self, count):
         data = bytearray()
         deadline = time.ticks_add(time.ticks_ms(), 10000)
         while len(data) < count:
             part = self.uart.read(count - len(data))
             if part:
                 data.extend(part)
+            else:
+                await asyncio.sleep_ms(1)
             if time.ticks_diff(deadline, time.ticks_ms()) <= 0:
                 raise OSError("EC801E UART payload timeout")
         return data
 
-    def _line(self, deadline):
+    async def _line(self, deadline):
         data = bytearray()
         while time.ticks_diff(deadline, time.ticks_ms()) > 0:
             part = self.uart.read(1)
@@ -37,6 +42,8 @@ class EC801E:
                 data.extend(part)
                 if part == b"\n":
                     return bytes(data).strip()
+            else:
+                await asyncio.sleep_ms(1)
         raise OSError("EC801E AT response timeout")
 
     def _notice(self, line):
@@ -45,12 +52,12 @@ class EC801E:
             if index in self.sockets:
                 self.sockets[index].remote_closed = True
 
-    def command(self, command, timeout=10000):
+    async def command(self, command, timeout=10000):
         self.uart.write((command + "\r").encode())
         deadline = time.ticks_add(time.ticks_ms(), timeout)
         lines = []
         while True:
-            line = self._line(deadline)
+            line = await self._line(deadline)
             self._notice(line)
             if line == b"OK":
                 return lines
@@ -60,28 +67,70 @@ class EC801E:
             if line and line != command.encode():
                 lines.append(line)
 
-    def open(self, apn="cmnet"):
-        self.command("AT")
-        self.command("ATE0")
-        if b"+CPIN: READY" not in self.command("AT+CPIN?"):
+    async def open(self, apn="cmnet"):
+        await self.command("AT")
+        await self.command("ATE0")
+        sim = await self.command("AT+CPIN?")
+        if b"+CPIN: READY" not in sim:
             raise OSError("EC801E SIM is not ready")
-        for line in self.command("AT+QICSGP=1"):
+        for line in await self.command("AT+QICSGP=1"):
             if line.startswith(b"+QICSGP:"):
                 self.saved_context = line.split(b":", 1)[1].strip().decode()
         if self.saved_context is None:
             raise OSError("EC801E PDP configuration unavailable")
-        self.command('AT+QICSGP=1,1,"' + apn + '","","",0')
-        self.command("AT+QIACT=1", 30000)
+        await self.command('AT+QICSGP=1,1,"' + apn + '","","",0')
+        await self.command("AT+QIACT=1", 30000)
         self.activated = True
-        for line in self.command("AT+QIACT?"):
+        for line in await self.command("AT+QIACT?"):
             if line.startswith(b"+QIACT: 1,"):
                 self.ip = line.split(b'"')[1].decode()
 
-    def connect(self, host, port):
+        self.worker = asyncio.create_task(self._serve())
+
+    def submit(self, operation):
+        result = []
+        self.jobs.append((operation, result))
+        return result
+
+    async def _serve(self):
+        # 单串口逐条处理，TLS 的同步 poll 回调只提交请求、读取结果。
+        while True:
+            if not self.jobs:
+                await asyncio.sleep_ms(2)
+                continue
+            operation, result = self.jobs.pop(0)
+            if operation is None:
+                return
+            try:
+                value = await operation
+            except Exception as exc:
+                value = exc
+            # 连接等待方已取消，仍需回收迟到的连接。
+            if result and isinstance(value, ATStream):
+                value.close()
+            else:
+                result.append(value)
+
+    async def connect(self, host, port):
+        result = self.submit(self._connect(host, port))
+        try:
+            while not result:
+                await asyncio.sleep_ms(2)
+        except asyncio.CancelledError:
+            if not result:
+                result.append(None)
+            elif isinstance(result[0], ATStream):
+                result[0].close()
+            raise
+        if isinstance(result[0], Exception):
+            raise result[0]
+        return result[0]
+
+    async def _connect(self, host, port):
         index = next(i for i in range(12) if i not in self.sockets)
         stream = ATStream(self, index)
         try:
-            lines = self.command('AT+QIOPEN=1,{},"TCP","{}",{},0,0'.format(
+            lines = await self.command('AT+QIOPEN=1,{},"TCP","{}",{},0,0'.format(
                 index, host, port))
             deadline = time.ticks_add(time.ticks_ms(), 30000)
             while True:
@@ -92,14 +141,14 @@ class EC801E:
                             raise OSError("EC801E TCP open error {}".format(result[-1]))
                         self.sockets[index] = stream
                         return stream
-                line = self._line(deadline)
+                line = await self._line(deadline)
                 self._notice(line)
                 lines = [line]
         except BaseException:
-            stream.close()
+            await stream._close()
             raise
 
-    def send(self, index, data):
+    async def send(self, index, data):
         count = min(len(data), 1460)
         self.uart.write("AT+QISEND={},{}\r".format(index, count).encode())
         deadline = time.ticks_add(time.ticks_ms(), 10000)
@@ -112,6 +161,8 @@ class EC801E:
                     break
                 if b"ERROR" in prompt:
                     raise OSError("EC801E TCP send rejected")
+            else:
+                await asyncio.sleep_ms(1)
         else:
             raise OSError("EC801E TCP send prompt timeout")
         view = memoryview(data)[:count]
@@ -120,27 +171,29 @@ class EC801E:
             written = self.uart.write(view[offset:])
             if written:
                 offset += written
+            else:
+                await asyncio.sleep_ms(1)
             if time.ticks_diff(deadline, time.ticks_ms()) <= 0:
                 raise OSError("EC801E TCP payload write timeout")
         while True:
-            line = self._line(deadline)
+            line = await self._line(deadline)
             self._notice(line)
             if line == b"SEND OK":
                 return count
             if line in (b"SEND FAIL", b"ERROR"):
                 raise OSError("EC801E TCP send failed")
 
-    def receive(self, index):
+    async def receive(self, index):
         self.uart.write("AT+QIRD={},1500\r".format(index).encode())
         deadline = time.ticks_add(time.ticks_ms(), 10000)
         data = b""
         while True:
-            line = self._line(deadline)
+            line = await self._line(deadline)
             self._notice(line)
             if line.startswith(b"+QIRD:"):
                 count = int(line.split(b":", 1)[1])
                 if count:
-                    data = self._exact(count)
+                    data = await self._exact(count)
             elif line == b"OK":
                 return data
             elif line == b"ERROR" or line.startswith(b"+CME ERROR:"):
@@ -148,17 +201,21 @@ class EC801E:
                     return b""
                 raise OSError("EC801E TCP receive failed")
 
-    def close(self):
+    async def close(self):
         try:
+            if self.worker is not None:
+                self.submit(None)
+                await self.worker
+                self.worker = None
             for stream in list(self.sockets.values()):
-                stream.close()
+                await stream._close()
             if self.activated:
-                self.command("AT+QIDEACT=1", 10000)
+                await self.command("AT+QIDEACT=1", 10000)
                 self.activated = False
             if self.saved_context is not None:
-                self.command("AT+QICSGP=1," + self.saved_context)
+                await self.command("AT+QICSGP=1," + self.saved_context)
                 self.saved_context = None
-            self.command("ATE1")
+            await self.command("ATE1")
         finally:
             self.uart.deinit()
 
@@ -171,11 +228,24 @@ class ATStream(io.IOBase):
         self.index = index
         self.buffer = b""
         self.remote_closed = False
+        self.eof = False
         self.closed = False
+        self.rx = None
+        self.tx = None
 
     def _fill(self):
-        if not self.buffer and not self.closed:
-            self.buffer = self.modem.receive(self.index)
+        if self.buffer or self.closed or self.eof:
+            return
+        if self.rx:
+            if isinstance(self.rx[0], Exception):
+                raise self.rx[0]
+            self.buffer = self.rx[0]
+            self.rx = None
+            if not self.buffer and self.remote_closed:
+                self.eof = True
+                return
+        if not self.buffer and self.rx is None:
+            self.rx = self.modem.submit(self.modem.receive(self.index))
 
     def readinto(self, buffer):
         self._fill()
@@ -184,12 +254,12 @@ class ATStream(io.IOBase):
             buffer[:count] = self.buffer[:count]
             self.buffer = self.buffer[count:]
             return count
-        return 0 if self.closed or self.remote_closed else None
+        return 0 if self.closed or self.eof else None
 
     def read(self, size=-1):
         self._fill()
         if not self.buffer:
-            return b"" if self.closed or self.remote_closed else None
+            return b"" if self.closed or self.eof else None
         count = len(self.buffer) if size < 0 else min(size, len(self.buffer))
         data = self.buffer[:count]
         self.buffer = self.buffer[count:]
@@ -198,14 +268,23 @@ class ATStream(io.IOBase):
     def readline(self):
         self._fill()
         if not self.buffer:
-            return b"" if self.closed or self.remote_closed else None
+            return b"" if self.closed or self.eof else None
         end = self.buffer.find(b"\n")
         return self.read(end + 1 if end >= 0 else len(self.buffer))
 
     def write(self, buffer):
         if self.closed or self.remote_closed:
             raise OSError("EC801E TCP stream is closed")
-        return self.modem.send(self.index, buffer)
+        if self.tx is None:
+            data = bytes(memoryview(buffer)[:1460])
+            self.tx = self.modem.submit(self.modem.send(self.index, data))
+        if not self.tx:
+            return None
+        count = self.tx[0]
+        self.tx = None
+        if isinstance(count, Exception):
+            raise count
+        return count
 
     def setblocking(self, blocking):
         if blocking:
@@ -215,10 +294,11 @@ class ATStream(io.IOBase):
         if request == 3:
             if self.closed:
                 return 32
-            result = arg & 4
+            result = (arg & 4) if self.tx is None or self.tx else 0
             if arg & 1:
-                self._fill()
-                if self.buffer or self.remote_closed:
+                if not self.rx or not isinstance(self.rx[0], Exception):
+                    self._fill()
+                if self.buffer or self.eof or self.rx:
                     result |= 1
             return result
         if request == 4:
@@ -228,8 +308,12 @@ class ATStream(io.IOBase):
 
     def close(self):
         if not self.closed:
-            try:
-                self.modem.command("AT+QICLOSE={}".format(self.index))
-            finally:
-                self.closed = True
-                self.modem.sockets.pop(self.index, None)
+            self.closed = True
+            self.modem.submit(self._close())
+
+    async def _close(self):
+        self.closed = True
+        try:
+            await self.modem.command("AT+QICLOSE={}".format(self.index))
+        finally:
+            self.modem.sockets.pop(self.index, None)

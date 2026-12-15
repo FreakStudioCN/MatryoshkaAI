@@ -117,7 +117,7 @@ async def run():
     cellular = Cellular()
     indicator = None
     try:
-        cellular.open()
+        await cellular.open()
         if time.gmtime()[0] == 2000:
             await asyncio.wait_for_ms(sync_time(), config.HTTP_TIMEOUT_MS)
         client = XiaozhiClient(cellular, tls)
@@ -133,7 +133,7 @@ async def run():
             except asyncio.CancelledError:
                 pass
         led.off()
-        cellular.close()
+        await cellular.close()
 
 
 def main():

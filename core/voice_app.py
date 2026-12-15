@@ -53,14 +53,12 @@ async def _play_packets(speaker, decoder, packets, ready, available, finished):
     if not packets:
         return
     speaker.open()
-    offset = 0
-    while offset < len(packets) or not finished.is_set():
-        if offset == len(packets):
+    while packets or not finished.is_set():
+        if not packets:
             available.clear()
             await available.wait()
             continue
-        await speaker.write(decoder.decode(packets[offset]))
-        offset += 1
+        await speaker.write(decoder.decode(packets.pop(0)))
     await speaker.finish()
 
 
@@ -78,7 +76,11 @@ async def run_official(client, button, once=False, buffer_reply=False, prebuffer
             peak = max(peak, abs(struct.unpack_from("<h", pcm, offset)[0]))
         print("录音结束：{} 字节，峰值 {}".format(len(pcm), peak))
         if not len(pcm) or not peak:
-            raise OSError("Microphone recording contains no signal")
+            if once:
+                raise OSError("Microphone recording contains no signal")
+            del pcm
+            await button.wait_released()
+            continue
         speaker = None
         frames = 0
         packets = [] if buffer_reply or prebuffer_ms else None
@@ -90,6 +92,8 @@ async def run_official(client, button, once=False, buffer_reply=False, prebuffer
             decoder = OpusDecoder(rate, params.get("frame_duration", 60))
             speaker = Speaker(rate)
             if prebuffer_ms:
+                frame_ms = params.get("frame_duration", 60)
+                prebuffer_frames = (prebuffer_ms + frame_ms - 1) // frame_ms
                 ready = asyncio.Event()
                 available = asyncio.Event()
                 finished = asyncio.Event()
@@ -105,16 +109,22 @@ async def run_official(client, button, once=False, buffer_reply=False, prebuffer
                     packet += bytes(frame_bytes - len(packet))
                 await client.send_audio(packet)
                 await asyncio.sleep_ms(60)
+            del pcm
             await client.stop_listening()
             print("录音已发送，等待官方回复。")
             while True:
                 kind, data = await asyncio.wait_for_ms(client.receive(), 45000)
                 if kind == "opus":
                     if packets is not None:
+                        if prebuffer_ms:
+                            while len(packets) >= 2 * prebuffer_frames:
+                                if playback.done():
+                                    await playback
+                                await asyncio.sleep_ms(10)
                         packets.append(data)
                         if prebuffer_ms:
                             available.set()
-                            if len(packets) * params.get("frame_duration", 60) >= prebuffer_ms:
+                            if len(packets) >= prebuffer_frames:
                                 ready.set()
                     else:
                         decoded = decoder.decode(data)
